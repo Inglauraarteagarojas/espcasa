@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitor ambiental SHT31</title>
+  <style>
+    :root {
+      --fondo: #f3f7f5;
+      --panel: #ffffff;
+      --texto: #172521;
+      --suave: #697772;
+      --borde: #dfe8e4;
+      --verde: #207a5a;
+      --temperatura: #ed6a4b;
+      --humedad: #1388ab;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 10% 0, rgba(32,122,90,.10), transparent 25rem),
+        radial-gradient(circle at 90% 0, rgba(19,136,171,.09), transparent 25rem),
+        var(--fondo);
+      color: var(--texto);
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    .contenedor {
+      width: min(1200px, calc(100% - 30px));
+      margin: auto;
+      padding: 35px 0;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: end;
+      gap: 25px;
+      margin-bottom: 22px;
+    }
+
+    .etiqueta {
+      color: var(--verde);
+      font-size: 12px;
+      font-weight: bold;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 8px 0 10px;
+      font-size: clamp(34px, 6vw, 58px);
+      line-height: 1;
+      letter-spacing: -.04em;
+    }
+
+    header p { color: var(--suave); margin: 0; line-height: 1.6; }
+
+    .acciones { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; }
+
+    button {
+      border: 0;
+      border-radius: 11px;
+      padding: 12px 15px;
+      background: var(--texto);
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    button.secundario { background: white; color: var(--texto); border: 1px solid var(--borde); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+
+    .estado {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 13px;
+      border: 1px solid #b9dec9;
+      border-radius: 99px;
+      background: #eaf8f0;
+      color: #176849;
+      font-size: 13px;
+      font-weight: bold;
+    }
+
+    .estado::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #25a570; }
+    .estado.error { background: #fff0ed; color: #9b3e2b; border-color: #f2c4b9; }
+    .estado.error::before { background: #e65f43; }
+
+    .aviso {
+      display: none;
+      padding: 13px 15px;
+      border-radius: 12px;
+      background: #fff0ed;
+      border: 1px solid #f2c4b9;
+      color: #8f3927;
+      margin-bottom: 15px;
+    }
+
+    .resumen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-bottom: 15px; }
+    .tarjeta, .panel { background: var(--panel); border: 1px solid var(--borde); box-shadow: 0 12px 35px rgba(20,38,32,.045); }
+    .tarjeta { border-radius: 20px; padding: 23px; min-height: 155px; display: flex; flex-direction: column; }
+    .tarjeta span { color: var(--suave); font-size: 13px; font-weight: bold; }
+    .tarjeta strong { font-size: 38px; letter-spacing: -.04em; margin: 13px 0 8px; }
+    .tarjeta strong small { font-size: 18px; }
+    .tarjeta em { margin-top: auto; color: var(--suave); font-size: 12px; font-style: normal; }
+
+    .graficas { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px; }
+    .panel { border-radius: 20px; padding: 20px; min-width: 0; }
+    .titulo-panel { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    .titulo-panel h2 { margin: 0; font-size: 17px; }
+    .titulo-panel small { color: var(--suave); }
+
+    canvas { width: 100%; height: 260px; display: block; }
+
+    .tabla-panel { padding: 0; overflow: hidden; }
+    .tabla-panel .titulo-panel { padding: 20px 20px 5px; }
+    .tabla-contenedor { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 700px; }
+    th, td { padding: 13px 20px; border-top: 1px solid var(--borde); text-align: left; font-size: 13px; }
+    th { background: #f9fbfa; color: var(--suave); text-transform: uppercase; letter-spacing: .06em; font-size: 11px; }
+    .temp { color: #c94e33; font-weight: bold; }
+    .hum { color: #087c9f; font-weight: bold; }
+
+    footer { text-align: center; color: var(--suave); font-size: 12px; padding-top: 25px; }
+
+    @media (max-width: 820px) {
+      header { align-items: start; flex-direction: column; }
+      .resumen, .graficas { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 520px) {
+      .contenedor { width: calc(100% - 18px); padding-top: 22px; }
+      .acciones { width: 100%; }
+      .estado { width: 100%; justify-content: center; }
+      .acciones button { flex: 1; }
+      canvas { height: 220px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="contenedor">
+    <header>
+      <div>
+        <span class="etiqueta">ESP32 · SHT31 · Firebase</span>
+        <h1>Monitor ambiental</h1>
+        <p>La página muestra exclusivamente las muestras almacenadas en Firebase.</p>
+      </div>
+      <div class="acciones">
+        <span id="estado" class="estado">Conectando</span>
+        <button id="actualizar" class="secundario">Actualizar</button>
+        <button id="descargar" disabled>Descargar CSV</button>
+      </div>
+    </header>
+
+    <div id="aviso" class="aviso"></div>
+
+    <section class="resumen">
+      <article class="tarjeta">
+        <span>Temperatura actual</span>
+        <strong><b id="temperaturaActual">—</b><small> °C</small></strong>
+        <em id="promedioTemperatura">Promedio — °C</em>
+      </article>
+      <article class="tarjeta">
+        <span>Humedad actual</span>
+        <strong><b id="humedadActual">—</b><small> %</small></strong>
+        <em id="promedioHumedad">Promedio — %</em>
+      </article>
+      <article class="tarjeta">
+        <span>Muestras visibles</span>
+        <strong id="totalMuestras">0</strong>
+        <em id="ultimaActualizacion">Esperando información</em>
+      </article>
+    </section>
+
+    <section class="graficas">
+      <article class="panel">
+        <div class="titulo-panel"><h2>Temperatura</h2><small>°C</small></div>
+        <canvas id="graficaTemperatura"></canvas>
+      </article>
+      <article class="panel">
+        <div class="titulo-panel"><h2>Humedad</h2><small>%</small></div>
+        <canvas id="graficaHumedad"></canvas>
+      </article>
+    </section>
+
+    <section class="panel tabla-panel">
+      <div class="titulo-panel">
+        <h2>Historial de muestras</h2>
+        <small id="cantidadTabla">0 registros</small>
+      </div>
+      <div class="tabla-contenedor">
+        <table>
+          <thead>
+            <tr><th>N.º</th><th>Fecha y hora</th><th>Origen</th><th>Temperatura</th><th>Humedad</th></tr>
+          </thead>
+          <tbody id="cuerpoTabla"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>Monitor SHT31 · Firebase Realtime Database</footer>
+  </main>
+
+  <script>
+    const FIREBASE_URL = "https://espcasa-c509a-default-rtdb.firebaseio.com/sensores/sht31.json";
+    const MAX_MUESTRAS = 500;
+    let muestras = [];
+
+    const $ = id => document.getElementById(id);
+
+    function normalizarHistorial(datos) {
+      if (!datos) return [];
+
+      if (datos.lecturas && typeof datos.lecturas === "object") {
+        return Object.entries(datos.lecturas).map(([id, valor], indice) => ({
+          id,
+          numero: Number.isFinite(Number(valor.numero)) ? Number(valor.numero) : indice + 1,
+          fecha: Number.isFinite(Number(valor.fecha)) ? Number(valor.fecha) : null,
+          alias: valor.alias || "ESP32 Casa",
+          temperatura: Number(valor.temperatura),
+          humedad: Number(valor.humedad),
+          origen: "Firebase"
+        }))
+        .filter(m => Number.isFinite(m.temperatura) && Number.isFinite(m.humedad))
+        .sort((a, b) => a.fecha - b.fecha);
+      }
+
+      // Compatibilidad con el dato único del código anterior.
+      const temperatura = Number(datos.temperatura);
+      const humedad = Number(datos.humedad);
+      if (Number.isFinite(temperatura) && Number.isFinite(humedad)) {
+        return [{
+          id: "lectura-actual-firebase",
+          numero: 1,
+          fecha: Number.isFinite(Number(datos.fecha)) ? Number(datos.fecha) : null,
+          alias: datos.alias || "ESP32 Casa",
+          temperatura,
+          humedad,
+          origen: "Firebase"
+        }];
+      }
+
+      return [];
+    }
+
+    async function consultarFirebase() {
+      try {
+        const respuesta = await fetch(FIREBASE_URL + "?t=" + Date.now(), { cache: "no-store" });
+        if (!respuesta.ok) throw new Error("Firebase respondió " + respuesta.status);
+
+        const datos = await respuesta.json();
+        if (!datos) throw new Error("Firebase no contiene información");
+
+        muestras = normalizarHistorial(datos).slice(-MAX_MUESTRAS);
+
+        $("estado").textContent = "En línea";
+        $("estado").classList.remove("error");
+        $("aviso").style.display = "none";
+        actualizarPantalla();
+      } catch (error) {
+        $("estado").textContent = "Sin conexión";
+        $("estado").classList.add("error");
+        $("aviso").textContent = error.message + ". Verifica las reglas de lectura de Firebase.";
+        $("aviso").style.display = "block";
+        actualizarPantalla();
+      }
+    }
+
+    function fechaColombia(valor) {
+      if (!valor) return "Sin fecha";
+      return new Intl.DateTimeFormat("es-CO", {
+        dateStyle: "short",
+        timeStyle: "medium",
+        timeZone: "America/Bogota"
+      }).format(new Date(valor));
+    }
+
+    function promedio(campo) {
+      return muestras.reduce((suma, muestra) => suma + muestra[campo], 0) / muestras.length;
+    }
+
+    function actualizarPantalla() {
+      const ultima = muestras[muestras.length - 1];
+
+      $("temperaturaActual").textContent = ultima ? ultima.temperatura.toFixed(2) : "—";
+      $("humedadActual").textContent = ultima ? ultima.humedad.toFixed(2) : "—";
+      $("promedioTemperatura").textContent = muestras.length ? "Promedio " + promedio("temperatura").toFixed(2) + " °C" : "Promedio — °C";
+      $("promedioHumedad").textContent = muestras.length ? "Promedio " + promedio("humedad").toFixed(2) + " %" : "Promedio — %";
+      $("totalMuestras").textContent = muestras.length;
+      $("cantidadTabla").textContent = muestras.length + " registros";
+      $("ultimaActualizacion").textContent = ultima ? "Última: " + fechaColombia(ultima.fecha) : "Esperando información";
+      $("descargar").disabled = muestras.length === 0;
+
+      const filas = [...muestras].reverse().map((muestra, indice) => `
+        <tr>
+          <td>${muestra.numero || muestras.length - indice}</td>
+          <td>${fechaColombia(muestra.fecha)}</td>
+          <td>${escapar(muestra.origen || muestra.alias)}</td>
+          <td class="temp">${muestra.temperatura.toFixed(2)} °C</td>
+          <td class="hum">${muestra.humedad.toFixed(2)} %</td>
+        </tr>`).join("");
+
+      $("cuerpoTabla").innerHTML = filas || '<tr><td colspan="5" style="text-align:center;color:#697772">No hay muestras todavía</td></tr>';
+
+      dibujarGrafica($("graficaTemperatura"), muestras.map(m => m.temperatura), "#ed6a4b", "°C");
+      dibujarGrafica($("graficaHumedad"), muestras.map(m => m.humedad), "#1388ab", "%");
+    }
+
+    function escapar(texto) {
+      return String(texto).replace(/[&<>"']/g, caracter => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;"
+      })[caracter]);
+    }
+
+    function dibujarGrafica(canvas, valores, color, unidad) {
+      const escala = window.devicePixelRatio || 1;
+      const ancho = canvas.clientWidth;
+      const alto = canvas.clientHeight;
+      canvas.width = ancho * escala;
+      canvas.height = alto * escala;
+
+      const ctx = canvas.getContext("2d");
+      ctx.scale(escala, escala);
+      ctx.clearRect(0, 0, ancho, alto);
+
+      if (!valores.length) {
+        ctx.fillStyle = "#697772";
+        ctx.font = "14px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("Esperando muestras", ancho / 2, alto / 2);
+        return;
+      }
+
+      const margen = { izquierda: 48, derecha: 18, arriba: 18, abajo: 34 };
+      const areaAncho = ancho - margen.izquierda - margen.derecha;
+      const areaAlto = alto - margen.arriba - margen.abajo;
+      let minimo = Math.min(...valores);
+      let maximo = Math.max(...valores);
+      if (minimo === maximo) { minimo -= .5; maximo += .5; }
+
+      ctx.strokeStyle = "#e4ece8";
+      ctx.fillStyle = "#697772";
+      ctx.lineWidth = 1;
+      ctx.font = "11px Arial";
+      ctx.textAlign = "right";
+
+      for (let i = 0; i <= 4; i++) {
+        const y = margen.arriba + (areaAlto * i / 4);
+        const valor = maximo - ((maximo - minimo) * i / 4);
+        ctx.beginPath();
+        ctx.moveTo(margen.izquierda, y);
+        ctx.lineTo(ancho - margen.derecha, y);
+        ctx.stroke();
+        ctx.fillText(valor.toFixed(1) + " " + unidad, margen.izquierda - 7, y + 4);
+      }
+
+      const puntos = valores.map((valor, indice) => ({
+        x: margen.izquierda + (indice / Math.max(valores.length - 1, 1)) * areaAncho,
+        y: margen.arriba + ((maximo - valor) / (maximo - minimo)) * areaAlto
+      }));
+
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      puntos.forEach((punto, indice) => indice ? ctx.lineTo(punto.x, punto.y) : ctx.moveTo(punto.x, punto.y));
+      ctx.stroke();
+
+      ctx.fillStyle = color;
+      puntos.forEach(punto => {
+        ctx.beginPath();
+        ctx.arc(punto.x, punto.y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.fillStyle = "#697772";
+      ctx.textAlign = "left";
+      ctx.fillText("1", margen.izquierda, alto - 10);
+      ctx.textAlign = "right";
+      ctx.fillText(String(valores.length), ancho - margen.derecha, alto - 10);
+    }
+
+    function descargarCSV() {
+      if (!muestras.length) return;
+
+      const filas = [
+        ["Numero", "Fecha Colombia", "Alias", "Origen", "Temperatura (C)", "Humedad (%)"],
+        ...muestras.map(m => [m.numero, fechaColombia(m.fecha), m.alias, m.origen, m.temperatura.toFixed(2), m.humedad.toFixed(2)])
+      ];
+
+      const csv = "\uFEFF" + filas.map(fila => fila.map(valor => '"' + String(valor).replaceAll('"', '""') + '"').join(",")).join("\r\n");
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      const enlace = document.createElement("a");
+      enlace.href = url;
+      enlace.download = "lecturas-sht31-" + new Date().toISOString().slice(0, 10) + ".csv";
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    $("actualizar").addEventListener("click", consultarFirebase);
+    $("descargar").addEventListener("click", descargarCSV);
+    window.addEventListener("resize", actualizarPantalla);
+
+    actualizarPantalla();
+    consultarFirebase();
+    setInterval(consultarFirebase, 10000);
+  </script>
+</body>
+</html>
